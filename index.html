@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Real-Time Background Remover 🌄</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/body-pix"></script>
+  <style>
+    body {
+      margin: 0;
+      background: #0b0c10;
+      color: white;
+      font-family: "Poppins", sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+    }
+    video, canvas {
+      border-radius: 10px;
+      width: 640px;
+      height: 480px;
+      object-fit: cover;
+    }
+    #controls {
+      margin-top: 15px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    button {
+      background: #45a29e;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 5px;
+      color: white;
+      cursor: pointer;
+      transition: 0.3s;
+    }
+    button:hover {
+      background: #66fcf1;
+      color: black;
+    }
+    input[type="file"] {
+      background: #1f2833;
+      padding: 10px;
+      border-radius: 5px;
+      color: white;
+    }
+  </style>
+</head>
+<body>
+  <h1>🧠 Real-Time Background Remover 🌄</h1>
+  <video id="webcam" autoplay muted playsinline></video>
+  <canvas id="output"></canvas>
+
+  <div id="controls">
+    <button id="blurBtn">Blur Background</button>
+    <button id="removeBtn">Remove Background</button>
+    <input type="file" id="bgUpload" accept="image/*" />
+  </div>
+
+  <script>
+    const video = document.getElementById("webcam");
+    const canvas = document.getElementById("output");
+    const ctx = canvas.getContext("2d");
+    let net, customBackground = null;
+    let effect = "blur"; // default effect
+
+    async function setupCamera() {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: true,
+      });
+      video.srcObject = stream;
+      await new Promise((resolve) => (video.onloadedmetadata = resolve));
+    }
+
+    async function loadModel() {
+      net = await bodyPix.load();
+      console.log("BodyPix model loaded ✅");
+      detectFrame();
+    }
+
+    async function detectFrame() {
+      const segmentation = await net.segmentPerson(video);
+      const backgroundBlurAmount = 10;
+      const edgeBlurAmount = 5;
+
+      switch (effect) {
+        case "blur":
+          bodyPix.drawBokehEffect(
+            canvas,
+            video,
+            segmentation,
+            backgroundBlurAmount,
+            edgeBlurAmount,
+            true
+          );
+          break;
+        case "remove":
+          const maskBackground = true;
+          const coloredPartImage = bodyPix.toMask(
+            segmentation,
+            { r: 0, g: 0, b: 0, a: 0 },
+            { r: 0, g: 0, b: 0, a: 255 }
+          );
+          const opacity = 1;
+          const flipHorizontal = false;
+          const maskBlurAmount = 0;
+          bodyPix.drawMask(
+            canvas,
+            video,
+            coloredPartImage,
+            opacity,
+            maskBlurAmount,
+            flipHorizontal
+          );
+          break;
+        case "custom":
+          if (customBackground) {
+            ctx.drawImage(customBackground, 0, 0, canvas.width, canvas.height);
+            const person = await net.segmentPerson(video);
+            const mask = bodyPix.toMask(person);
+            bodyPix.drawMask(canvas, video, mask, 1, 0, false);
+          }
+          break;
+      }
+
+      requestAnimationFrame(detectFrame);
+    }
+
+    document.getElementById("blurBtn").onclick = () => (effect = "blur");
+    document.getElementById("removeBtn").onclick = () => (effect = "remove");
+    document.getElementById("bgUpload").onchange = (e) => {
+      const file = e.target.files[0];
+      const img = new Image();
+      img.onload = () => {
+        customBackground = img;
+        effect = "custom";
+      };
+      img.src = URL.createObjectURL(file);
+    };
+
+    setupCamera().then(loadModel);
+  </script>
+</body>
+</html>
